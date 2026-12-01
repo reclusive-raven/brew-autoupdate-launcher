@@ -9,7 +9,7 @@
 //
 // TCC keys the grants on the installed path plus this binary's cdhash, so any
 // change to the compiled output needs the grants given again. Comment edits
-// are safe; CLAUDE.md has the rest.
+// are safe; AGENTS.md has the rest.
 
 #include <errno.h>
 #include <spawn.h>
