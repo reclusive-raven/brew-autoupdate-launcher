@@ -6,7 +6,7 @@ A tiny C launcher that the `com.github.domt4.homebrew-autoupdate` launch agent r
 
 ## Commands
 
-- `./status.sh` reads the installed signature, saved plist, loaded job and recent errors. A nonzero last exit can be a Homebrew failure even when both configurations match.
+- `./status.sh` reads the installed signature, saved plist, loaded job and errors since the tap's latest `/bin/date` line. A nonzero last exit can be a Homebrew failure even when both configurations match.
 - `./wrap.sh` restores the wrapper without rebuilding. Use it after `brew autoupdate start` or a failed bootstrap.
 - `./build.sh` builds both programs in `build/`. `./install.sh` installs if absent or identical, then calls `./wrap.sh`.
 - `./install.sh --replace` deliberately replaces a differing binary. Follow with `./grant.sh` at the Mac.

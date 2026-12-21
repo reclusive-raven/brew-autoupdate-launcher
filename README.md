@@ -8,12 +8,14 @@ From this directory on a Mac with an existing installation, run `./status.sh` to
 
 | Command | When to use it |
 |---|---|
-| `./status.sh` | Inspect the installed signature and cdhash, saved plist, loaded job, last exit status and recent log errors. Read-only. |
+| `./status.sh` | Inspect the installed signature and cdhash, saved plist, loaded job, last exit status and errors from the latest run. Read-only. |
 | `./wrap.sh` | Restore the wrapper or retry a failed load. An already wrapped, loaded job stays in place. |
 | `./install.sh` | Build, install and wrap for the first time. An identical launcher stays in place. A different build requires explicit replacement. |
 | `./grant.sh` | Test access interactively after first install, deliberate replacement or a permission reset. |
 
-`./status.sh` exits nonzero for a missing or invalid setup, a failed last run or a reported terminating signal. A job can be correctly wrapped even when a Homebrew upgrade failed. For example, a cask may require an interactive sudo password. Log matches come from the last 500 lines and may include earlier runs. Status does not exercise either permission.
+`./status.sh` exits nonzero for a missing or invalid setup, a failed last run or a reported terminating signal. A job can be correctly wrapped even when a Homebrew upgrade failed. For example, a cask may require an interactive sudo password. Status does not exercise either permission.
+
+The tap writes a date line at the start of each run and appends the captured output when the commands finish. Status shows up to eight distinct error lines after the latest timestamp. While the output is pending, launchd may still show the previous exit code. If the log has no recognizable timestamp, status leaves out undated errors.
 
 ## First install
 

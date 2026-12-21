@@ -42,12 +42,32 @@ fi
 log=$(plist_value StandardOutPath) || log="$HOME/Library/Logs/$label/$label.out"
 echo "log: $log"
 if [[ -f "$log" && -r "$log" ]]; then
-  echo "Recent errors (last 500 lines, may include earlier runs)"
-  tail -n 500 "$log" | awk '/^Error:|^sudo:|Operation not permitted|^brew-autoupdate notifier:|^Warning: notifier/ && !seen[$0]++ {
-    print
-    found = 1
-  }
-  END { if (!found) print "none found" }' | tail -n 8
+  # The tap prints /bin/date before each run, then appends its buffered output.
+  LC_ALL=C awk '
+    /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} ([-+][0-9]{2}([0-9]{2})?|[A-Za-z]+) [0-9]{4}$/ {
+      started = $0
+      start_line = NR
+      delete seen
+      count = 0
+      next
+    }
+    started && /^Error:|^sudo:|Operation not permitted|^brew-autoupdate notifier:|^Warning: notifier/ {
+      if (!seen[$0]++) errors[++count] = $0
+    }
+    END {
+      if (!started) {
+        print "Latest run unavailable (no run timestamp)"
+        exit
+      }
+      print "Latest run: " started
+      if (NR == start_line) print "no output yet"
+      else if (!count) print "Errors: none found"
+      else {
+        first = count > 8 ? count - 7 : 1
+        for (i = first; i <= count; i++) print errors[i]
+      }
+    }
+  ' "$log"
 else
   echo "log unavailable"
 fi

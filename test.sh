@@ -87,9 +87,38 @@ sed -i '' '/state = running/d' loaded
 ./wrap.sh
 grep -q bootout changes || fail "stale job not reloaded"
 sed -i '' 's/exit code = 0/exit code = 1/' loaded
-echo 'Error: test cask failed' > "$HOME/test.log"
+cat > "$HOME/test.log" <<'LOG'
+Sun Dec  6 21:23:56 UTC 2026
+sudo: stale password error
+Error: test cask failed
+Mon Dec  7 08:07:26 -0800 2026
+Error: test cask failed
+Error: test cask failed
+LOG
+# A failure can occur well before the last 500 lines of a verbose upgrade.
+awk 'BEGIN { for (i = 0; i < 550; i++) print "Downloading..." }' >> "$HOME/test.log"
+echo 'Warning: notifier failed' >> "$HOME/test.log"
 report=$(expect_exit 1 ./status.sh)
-[[ "$report" == *"last exit code = 1"* && "$report" == *"test cask failed"* ]] || fail "$report"
+[[ "$report" == *"last exit code = 1"* && "$report" == *"Warning: notifier failed"* ]] || fail "$report"
+[[ "$report" != *"stale password"* && $(grep -c 'test cask failed' <<< "$report") == 1 ]] || fail "$report"
+
+# The tap writes a timestamp immediately and appends the captured output later.
+echo 'Mon Dec 21 19:47:04 +0530 2026' >> "$HOME/test.log"
+report=$(expect_exit 1 ./status.sh)
+[[ "$report" == *"no output yet"* && "$report" != *"notifier failed"* ]] || fail "$report"
+sed -i '' 's/exit code = 1/exit code = 0/' loaded
+echo 'Already up-to-date.' >> "$HOME/test.log"
+report=$(expect_exit 0 ./status.sh)
+[[ "$report" == *"19:47:04 +0530"* && "$report" == *"none found"* && "$report" != *"notifier failed"* ]] || fail "$report"
+
+echo 'Tue Dec 22 10:11:12 UTC 2026' >> "$HOME/test.log"
+awk 'BEGIN { for (i = 1; i <= 9; i++) print "Error: item", i }' >> "$HOME/test.log"
+report=$(expect_exit 0 ./status.sh)
+[[ "$report" == *"10:11:12 UTC"* && "$report" != *"item 1"* && $(grep -c '^Error: item' <<< "$report") == 8 ]] || fail "$report"
+
+echo 'Error: undated failure' > "$HOME/test.log"
+report=$(expect_exit 0 ./status.sh)
+[[ "$report" == *"no run timestamp"* && "$report" != *"undated failure"* ]] || fail "$report"
 
 # Restore a regenerated plist with no compiler, retaining the installed inode.
 plutil -replace Program -string "$script" "$plist"
