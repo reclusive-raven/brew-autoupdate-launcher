@@ -1,11 +1,6 @@
-// disclaim: run a program as its own TCC-responsible process, the way a
-// terminal does for its shells.
-//
-// grant.sh uses it to (re)grant the installed launcher its Removable Volumes
-// access. A launchd job cannot show a TCC prompt, and a command run from a
-// terminal or Claude Code is attributed to that app instead of the launcher,
-// so neither context ever asks on the launcher's behalf.
-
+// Run the installed launcher as its own TCC-responsible process for grant.sh.
+// If the private API fails, do not probe permissions under the caller's identity.
+#include <errno.h>
 #include <spawn.h>
 #include <stdio.h>
 #include <string.h>
@@ -21,17 +16,32 @@ int main(int argc, char *argv[]) {
     }
 
     posix_spawnattr_t attrs;
-    posix_spawnattr_init(&attrs);
-    responsibility_spawnattrs_setdisclaim(&attrs, 1);
+    int err = posix_spawnattr_init(&attrs);
+    if (err != 0) {
+        fprintf(stderr, "posix_spawnattr_init: %s\n", strerror(err));
+        return 1;
+    }
+    err = responsibility_spawnattrs_setdisclaim(&attrs, 1);
+    if (err != 0) {
+        fprintf(stderr, "responsibility_spawnattrs_setdisclaim: %d\n", err);
+        posix_spawnattr_destroy(&attrs);
+        return 1;
+    }
 
     pid_t pid;
-    int err = posix_spawn(&pid, argv[1], NULL, &attrs, &argv[1], environ);
+    err = posix_spawn(&pid, argv[1], NULL, &attrs, &argv[1], environ);
+    posix_spawnattr_destroy(&attrs);
     if (err != 0) {
         fprintf(stderr, "%s: %s: %s\n", argv[0], argv[1], strerror(err));
         return 127;
     }
 
     int status;
-    waitpid(pid, &status, 0);
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) {
+            perror("waitpid");
+            return 1;
+        }
+    }
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }

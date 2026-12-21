@@ -1,48 +1,39 @@
 # brew-autoupdate-launcher
 
-A 40-line C launcher that lets the [homebrew-autoupdate](https://github.com/domt4/homebrew-autoupdate) launch agent use a Homebrew cache on an external drive.
+Run [homebrew-autoupdate](https://github.com/domt4/homebrew-autoupdate) with a Homebrew cache on an external drive. This small C launcher gives the scheduled job its own macOS privacy identity.
 
-## Why
+## Everyday use
 
-Say `HOMEBREW_CACHE` points at an external volume (for example `/Volumes/External/caches/homebrew`, set in `brew.env` so every brew invocation uses it). launchd makes a job's own executable the process macOS privacy checks (TCC) hold responsible for everything the job does. For homebrew-autoupdate that is `/bin/sh`, which may not touch removable volumes, and a background job cannot be shown the permission prompt. So every scheduled run fails inside `brew update` with `Operation not permitted`, and because the script chains `update && upgrade`, nothing gets upgraded. Notifications only fire on failure if you asked for them, so this can go unnoticed for weeks.
+From this directory on a Mac with an existing installation, run `./status.sh` to check the launcher and the most recent update. After `brew autoupdate start` regenerates the LaunchAgent, run `./wrap.sh`. It uses the installed launcher without compiling, replacing it or requesting permissions.
 
-The launcher sits in front of the tap's script and spawns it as a child, so TCC checks the launcher instead. It holds exactly two grants:
-
-- **Removable Volumes**, for the cache on the external drive
-- **App Management**, so cask upgrades can replace apps in `/Applications`
-
-It spawns rather than execs, because an exec would turn the process back into `/bin/sh` as far as TCC is concerned.
-
-## Use
-
-Set up the agent with `brew autoupdate start` first, then:
-
-```sh
-./install.sh            # build, install to ~/Library/Application Support/brew-autoupdate-launcher/, wrap the agent
-./install.sh --replace  # the same, when this build's cdhash differs from the installed copy
-./grant.sh              # (re)grant both permissions for the installed copy
-```
-
-`install.sh` is idempotent. Re-run it whenever `brew autoupdate start` has regenerated the plist, since that drops the launcher.
-
-TCC keys both grants on the installed path plus the binary's cdhash, so replacing the binary with a different build loses them, and the job goes back to failing quietly. `install.sh` therefore refuses to replace a differing binary without `--replace`. The build is reproducible on a given toolchain, so an unchanged tree installs as a no-op. A Command Line Tools update can change the cdhash of unchanged source; if `launcher.c` did not change, keep the installed copy rather than replacing it.
-
-Requires macOS with the Command Line Tools (`clang`, `codesign`) and the `domt4/autoupdate` tap.
-
-## Layout
-
-| Path | What |
+| Command | When to use it |
 |---|---|
-| `src/launcher.c` | the launcher |
-| `src/disclaim.c` | helper that raises the Removable Volumes prompt on the launcher's behalf |
-| `build.sh` | reproducible build into `build/` |
-| `install.sh` | install the launcher and wrap the agent |
-| `grant.sh` | grant the two permissions |
+| `./status.sh` | Inspect the installed signature and cdhash, saved plist, loaded job, last exit status and recent log errors. Read-only. |
+| `./wrap.sh` | Restore the wrapper or retry a failed load. An already wrapped, loaded job stays in place. |
+| `./install.sh` | Build, install and wrap for the first time. An identical launcher stays in place. A different build requires explicit replacement. |
+| `./grant.sh` | Test access interactively after first install, deliberate replacement or a permission reset. |
 
-The launch agent (`com.github.domt4.homebrew-autoupdate`) and its script belong to the tap. This repo only rewrites the plist's `Program` and `ProgramArguments`.
+`./status.sh` exits nonzero for a missing or invalid setup, a failed last run or a reported terminating signal. A job can be correctly wrapped even when a Homebrew upgrade failed. For example, a cask may require an interactive sudo password. Log matches come from the last 500 lines and may include earlier runs. Status does not exercise either permission.
 
-`disclaim.c` uses `responsibility_spawnattrs_setdisclaim`, a private libSystem function, so a future macOS may break it. Only `grant.sh` needs it; the launcher itself uses plain `posix_spawn`.
+## First install
 
-## License
+Requires macOS, Command Line Tools and the Homebrew autoupdate tap. Set `HOMEBREW_CACHE` to the external cache in your Homebrew configuration. Configure the schedule with `brew autoupdate start` first. Then run `./install.sh`, followed by `./grant.sh` while at the Mac.
 
-[MIT](LICENSE)
+1. Allow Removable Volumes if prompted. The probe lists the directory reported by `brew --cache` under the launcher's identity.
+2. For App Management, the probe creates and removes a unique temporary file inside a user-owned app in `/Applications`. If macOS denies access with `Operation not permitted`, check the launcher in the Settings pane that opens and rerun `./grant.sh`. If there is no suitable app, the test reports that it could not run.
+
+The tap owns the updater script, schedule and log. The wrapper changes only `Program` and `ProgramArguments` in the `com.github.domt4.homebrew-autoupdate` plist. It checks the loaded job as well as the file, and refuses to reload a running update. Loading an agent configured with `RunAtLoad` can start an update immediately.
+
+## Why keep the installed launcher?
+
+When launchd runs the tap's shell script directly, macOS can deny the shell access to the external volume. The unattended job cannot ask for permission, so `brew update` fails and subsequent upgrades never start. The launcher spawns the script and waits, retaining responsibility for its child throughout the run. An `exec` would give that role back to the shell.
+
+Both grants depend on the installed path under `~/Library/Application Support/brew-autoupdate-launcher/` and the binary's code directory hash (cdhash). Even a toolchain update can change the hash. Keep the installed copy and use `./wrap.sh` for routine repairs. Only when a new binary is necessary, run `./install.sh --replace` and then `./grant.sh` to restore permissions.
+
+## Development
+
+`./build.sh` builds `src/launcher.c` and `src/disclaim.c` into `build/` without installing them. Only the interactive grant helper uses the private libSystem function `responsibility_spawnattrs_setdisclaim`, which a future macOS release could change.
+
+`./test.sh` exercises installation, retries, replacement safeguards, status and grant handling in a temporary home with a simulated launchd and permission probes. It uses the real macOS compiler, codesign and plutil. It never runs Homebrew upgrades or requests grants.
+
+[MIT license](LICENSE)
